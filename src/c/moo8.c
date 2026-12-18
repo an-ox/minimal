@@ -102,6 +102,12 @@ uint16_t currentSecond;
 uint16_t currentMinute;
 uint16_t currentHour;
 
+// config data
+
+int32_t palT;
+
+GContext* gcon;
+
 // need to be able to see the time so..
 struct tm *t;  // Structure holding easily read components of the time.
 time_t temp;	 // Raw epoch time.
@@ -262,8 +268,16 @@ static void drawPixMap(struct pixMap *pm,uint8_t *bits,sprite *sp,uint8_t flags)
   const int *pal=pm->pal;
   int pindex,i;
   uint8_t *map=(uint8_t *)pm->raw;
-  uint16_t szx=pm->width*pm->dotPitchX;
-  uint16_t szy=pm->height*pm->dotPitchY;
+
+  uint16_t szx = 0;
+  uint16_t szy = 0;
+  
+  if (sp)
+  {
+    szx=pm->width*pm->dotPitchX;
+    szy=pm->height*pm->dotPitchY;
+  }
+  
   uint16_t bytesPerLine=pm->width>>3;
   uint16_t base=bytesPerLine*pm->height*pm->index;
   uint16_t offBase=bytesPerLine*(pm->height-1);
@@ -363,7 +377,7 @@ void createSpriteFromDef(spriteDef *def,sprite *s)
 
 // right, let's make drawSprite now that we (should) have a faster sprite bitmap format done.
 
-void drawSprite(int16_t x,int16_t y,uint16_t sx,uint16_t sy,sprite *sp,uint8_t tint,uint8_t *bits)
+void drawSprite(int16_t x,int16_t y,uint16_t sx,uint16_t sy,sprite *sp,uint8_t tint,uint8_t *bits,GBitmap* b)
 {
   // x and y are position in signed 16bit ints
   // sx and sy are scale in 4:4 fixed point
@@ -372,6 +386,13 @@ void drawSprite(int16_t x,int16_t y,uint16_t sx,uint16_t sy,sprite *sp,uint8_t t
   // can colour, unpack the sprite as white and put the desired colour byte in tint.
   // Otherwise put coloured pixels in the sprite and set tint to 255.
   // bits is the raw dest bitmap
+  
+   GRect bounds = layer_get_bounds(canvas);
+  
+  yclip_hi=bounds.size.h;
+  yclip_lo=0;
+  xclip_hi=bounds.size.w;
+  xclip_lo=0;
   
   uint8_t ch;
   uint8_t *src=sp->raw;
@@ -401,6 +422,8 @@ void drawSprite(int16_t x,int16_t y,uint16_t sx,uint16_t sy,sprite *sp,uint8_t t
   if(x>=xclip_hi) return;
   if(x+pixels<=xclip_lo) return;
   
+
+  
   // now find out where clipping is needed and adjust lengths and pointers
   // accordingly.
   
@@ -411,7 +434,7 @@ void drawSprite(int16_t x,int16_t y,uint16_t sx,uint16_t sy,sprite *sp,uint8_t t
     lines-=cly;      // reduce the line count by that much clip
     y+=cly;          // y origin is now clip point
     // we also have to advance the v pointer by that many pixel fractions
-    v+=cly*vi;
+    //v+=cly*vi;
   }
   if(y+lines>yclip_hi) // There is clipping at the high edge
   {
@@ -440,23 +463,36 @@ void drawSprite(int16_t x,int16_t y,uint16_t sx,uint16_t sy,sprite *sp,uint8_t t
   
   uint16_t u0=u;  // preserve the clipped u coord
   uint8_t stride=XREZ-pixels;
-  uint16_t pp=((y*XREZ)+x);
+//  uint16_t pp=((y*XREZ)+x);
 
   // here is the main loop
+
+
   
   for(int j=0;j<lines;j++)
   {
     u=u0;
     lp=(v>>11)*sp->width;
+    GBitmapDataRowInfo info=gbitmap_get_data_row_info(b, j+y);
+    //printf("Info line %d is %d,%d\n",j,info.min_x,info.max_x);
+    //for(int i=info.min_x;i<info.max_x;i++)
+    //{
+    //  info.data[i]=GColorRedARGB8;  
+    //  u+=ui;
+    //}
+    
     for(int i=0;i<pixels;i++)
     {
       ch=src[lp+(u>>11)];
-      if(ch>0) bits[pp]=ch&tint;
+      if(ch>0) 
+    //    if(i>=info.min_x&&i<=info.max_x)
+    //      info.data[i]=ch&tint;
+        info.data[i+x]=ch&tint;
       u+=ui;
-      pp++;
+    //  pp++;
     }
     v+=vi;
-    pp+=stride;
+   // pp+=stride;
   }
 }
 
@@ -478,7 +514,9 @@ const uint8_t numerals[]=
 
 const uint32_t palette[]=
 {
-  0x770777,0x004dff,0x00ff00,0xffff00,0xff8000,0xff0000,000000,
+  0xff0000,0x770777,0x004dff,0x00ff00,0xffff00,0xff8000,0xff0000,000000,
+  0xff0000,0xdd0000,0xbb0000,0x990000,0x770000,0x550000,0x330000,0x110000,
+  0x00ff00,0x00dd00,0x00bb00,0x009900,0x007700,0x005500,0x003300,0x001100,    
 };
 
 
@@ -523,6 +561,12 @@ static void makeCrap()
   pm->col=0xffffff;
   pm->pal=NULL;
   pm->plpal=NULL; 
+  pm->dotPitchX=10;
+  pm->dotPitchY=10;
+  pm->dotWidth=1;
+  pm->dotHeight=1;
+  pm->x=0;
+  pm->y=0;
   
   // make digit shapes, these are all 8x5
 
@@ -551,12 +595,21 @@ static void destroyCrap()
     free(numberShapes[i]);
   } 
 }
-                
+
+static int32_t tuple_int32(const Tuple *t) {
+  switch (t->length) {
+    case 1: return (t->type == TUPLE_INT) ? t->value->int8 : t->value->uint8;
+    case 2: return (t->type == TUPLE_INT) ? t->value->int16 : t->value->uint16;
+    default: return t->value->int32;
+  }
+}
+
+
 
 	
 /****************************** Renderer Lifecycle *****************************/
 
-static void timeAt(int16_t xp,int16_t yp,int col,uint8_t *bits)
+static void timeAt(int16_t xp,int16_t yp,int col,uint8_t *bits,GBitmap* b)
 {
     // draw a copy of the hour time at position xp,yp in colour col
     // (xp and yp are with 4 bits of frac)
@@ -571,7 +624,7 @@ static void timeAt(int16_t xp,int16_t yp,int col,uint8_t *bits)
   int16_t typ=yp-(3<<7);
   for(uint8_t i=0;i<2;i++)
   {
-    drawSprite((txp>>4)-4,typ>>4,xs<<4,ys<<4,numberShapes[clockDigits[i]],getcol1(col),bits);
+   drawSprite((txp>>4)-4,typ>>4,xs<<4,ys<<4,numberShapes[clockDigits[i]],getcol1(col),bits,b);
     txp+=(gap<<1)+(6<<xs);
   }  
 }
@@ -585,18 +638,20 @@ static void directAccess(GContext *ctx)
 {
   // In which I experiment with directly accessing the frame buffer
 
+
 #ifndef PBL_COLOR
   return;
 #else
 
-  GBitmap *b=graphics_capture_frame_buffer_format(ctx,GBitmapFormat8Bit);
+  GBitmap *b=graphics_capture_frame_buffer_format(ctx,GBitmapFormat8BitCircular);
+  GRect bounds = layer_get_bounds(canvas);
   uint8_t *bits=gbitmap_get_data(b);
 
   uint16_t rzang=(0x8000/60)*currentMinute;
   int16_t tx=sin_lookup(rzang*2)*0x1000/TRIG_MAX_RATIO;
   int16_t ty=-cos_lookup(rzang*2)*0x1000/TRIG_MAX_RATIO;
-  int16_t px=XREZ<<3;
-  int16_t py=(YREZ<<3);
+  int16_t px=bounds.size.w<<3; //XREZ<<3;
+  int16_t py=bounds.size.h<<3; //(YREZ<<3);
   // 'bits' now should point to the raw frame buffer data
 
   int i;
@@ -614,20 +669,23 @@ static void directAccess(GContext *ctx)
  
   }
   
-  int16_t ox=-56*tx;  // there must always be a variable called 'ox'.
-  int16_t oy=-56*ty;
-  yclip_lo=0;
+  int tLength=128;
   
-  for(i=0;i<56;i++)
+  int16_t ox=-tLength*tx;  // there must always be a variable called 'ox'.
+  int16_t oy=-tLength*ty;
+  yclip_lo=0;
+  int pBase=palT*8;
+  for(i=0;i<tLength;i++)
   {
     ox+=tx;
     oy+=ty;
-    timeAt(px-ox,py-oy,palette[i>>3],bits);
+    timeAt(px-ox,py-oy,palette[pBase+(i>>4)],bits,b);
   }
   
+
   // draw the clock digits
   
-  timeAt(px,py,0xffffffff,bits);
+  timeAt(px,py,0xffffffff,bits,b);
   
   graphics_release_frame_buffer(ctx,b);
 #endif
@@ -662,7 +720,7 @@ static void start()
 static void render(Layer *layer, GContext* ctx) 
 {
   int i;
-
+  gcon=ctx;
   // Get the current bits of the time
 
   temp = time(NULL);	   // get raw time
@@ -711,6 +769,30 @@ static void render(Layer *layer, GContext* ctx)
 
 }
 
+
+static void prv_inbox_received_handler(DictionaryIterator *iter, void *context) {
+  // Read palette choice
+  int i;
+  Tuple *palType = dict_find(iter, MESSAGE_KEY_palType);
+  if(palType) {
+       palT=tuple_int32(palType)-48;  // 48? ok...
+    printf("palT is %d\n",palT);
+     layer_mark_dirty(canvas);
+  }
+
+}
+
+
+void prv_init(void) {
+  // ...
+
+  // Open AppMessage connection
+  app_message_register_inbox_received(prv_inbox_received_handler);
+  app_message_open(128, 128);
+
+  // ...
+}
+
 /****************************** Window Lifecycle *****************************/
 
 
@@ -720,7 +802,8 @@ static void window_load(Window *window)
 	window_set_background_color(window, GColorBlack);
 	
 	//Setup canvas
-	canvas = layer_create(GRect(0, 0, 144, 168));
+  GRect bounds = layer_get_bounds(window_get_root_layer(window));
+	canvas = layer_create(bounds); //(GRect(0, 0, 144, 168));
 	layer_set_update_proc(canvas, (LayerUpdateProc) render);
 	layer_add_child(window_get_root_layer(window), canvas);
 	
@@ -747,7 +830,8 @@ static void init(void) {
 		.load = window_load,
 		.unload = window_unload,
 	});
-	
+  palT=0;
+	prv_init();
 	//Prepare everything
 	makeCrap();
 	//Finally

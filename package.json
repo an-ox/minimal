@@ -1,0 +1,33 @@
+{
+    "author": "yak@llamasoft.co.uk",
+    "dependencies": {
+        "@rebble/clay": "^1.0.0"
+    },
+    "keywords": [],
+    "name": "minimal",
+    "pebble": {
+        "capabilities": [
+            "configurable"
+        ],
+        "displayName": "minimal",
+        "enableMultiJS": true,
+        "manifestVersion": 2,
+        "messageKeys": [
+            "palType"
+        ],
+        "projectType": "native",
+        "resources": {
+            "media": []
+        },
+        "sdkVersion": "3",
+        "targetPlatforms": [
+            "gabbro"
+        ],
+        "usesPermissions": [],
+        "uuid": "6469313c-68b7-47e4-96f9-afe2814f84e6",
+        "watchapp": {
+            "watchface": true
+        }
+    },
+    "version": "1.0.0"
+}
